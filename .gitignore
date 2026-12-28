@@ -6,3 +6,5 @@ dist/
 .convex/
 .work/
 screenshot.png
+convex/assets.ts
+convex/python.ts
