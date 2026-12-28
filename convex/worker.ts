@@ -61,7 +61,7 @@ export const execute = internalAction({
       await box.fs.uploadFile(Buffer.from(runner), "/tmp/runner.py", 15);
       phase = "Python installation";
       const install =
-        "pip install -q connectonion==1.9.8.post1 pandas matplotlib";
+        "pip install -q connectonion==1.9.8.post1 pandas matplotlib && pip install -q --only-binary llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu llama-cpp-python==0.3.38";
       await step("command", install);
       const setup = await box.process.executeCommand(
         install,
@@ -77,6 +77,9 @@ export const execute = internalAction({
         undefined,
         {
           RUN_ID: runId,
+          OMP_NUM_THREADS: "1",
+          OPENBLAS_NUM_THREADS: "1",
+          MKL_NUM_THREADS: "1",
           TASK: run.task,
           SITE: process.env.CONVEX_SITE_URL!,
           OPENONION_API_KEY: process.env.OPENONION_API_KEY!,

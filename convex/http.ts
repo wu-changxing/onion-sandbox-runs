@@ -10,7 +10,8 @@ http.route({
   handler: httpAction(async (ctx, req) => {
     if (
       !process.env.CALLBACK_SECRET ||
-      req.headers.get("CALLBACK_SECRET") !== process.env.CALLBACK_SECRET
+      (req.headers.get("X-Callback-Secret") ??
+        req.headers.get("CALLBACK_SECRET")) !== process.env.CALLBACK_SECRET
     )
       return new Response(null, { status: 403 });
     const { runId, kind, message } = await req.json();
