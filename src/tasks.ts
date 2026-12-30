@@ -11,4 +11,8 @@ export const tasks = [
     title: "Code audit",
     task: "Audit the sample Python module for common mistakes. Include corrected code in the report.",
   },
+  {
+    title: "Dice simulation",
+    task: "Simulate 10000 rolls of one fair six-sided die with random.seed(42). Save face counts to dice.csv and a bar chart to chart.png. Print the counts.",
+  },
 ];

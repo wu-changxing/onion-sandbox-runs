@@ -4,6 +4,8 @@ import { internalAction, type ActionCtx } from "./_generated/server";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { v } from "convex/values";
+import { createHash } from "node:crypto";
+import { tasks } from "../src/tasks";
 import { runner } from "./python";
 const args = { runId: v.id("runs") };
 const db = internal.runs;
@@ -27,11 +29,12 @@ export const cleanup = internalAction({
   },
 });
 const types: Record<string, string> = {
-  "report.md": "text/markdown",
-  "sales.csv": "text/csv",
-  "chart.png": "image/png",
-  "audit.txt": "text/plain",
-  "benchmark.json": "application/json",
+  md: "text/markdown",
+  csv: "text/csv",
+  png: "image/png",
+  txt: "text/plain",
+  json: "application/json",
+  py: "text/plain",
 };
 export const execute = internalAction({
   args,
@@ -58,10 +61,22 @@ export const execute = internalAction({
       phase = "Runner upload";
       if (!(await step("status", "Sandbox ready · Uploading runner.py")))
         return;
-      await box.fs.uploadFile(Buffer.from(runner), "/tmp/runner.py", 15);
+      await box.fs.uploadFile(Buffer.from(runner), "runner.py", 15);
+      if (run.upload) {
+        phase = "CSV download";
+        const upload = await ctx.runQuery(db.input, { upload: run.upload });
+        const data = upload && (await ctx.storage.get(upload.file));
+        if (!data || data.size > 1048576) throw Error();
+        await box.fs.uploadFile(
+          Buffer.from(await data.arrayBuffer()),
+          "input.csv",
+          15,
+        );
+        await step("storage", "Uploaded " + run.filename + " as input.csv");
+      }
       phase = "Python installation";
       const install =
-        "pip install -q connectonion==1.9.8.post1 pandas matplotlib && pip install -q --only-binary llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu llama-cpp-python==0.3.38";
+        "sudo mkdir -m 777 /work && pip install -q connectonion==1.9.8.post1 && pip install -q --target deps pandas matplotlib && pip install -q --only-binary llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu llama-cpp-python==0.3.38";
       await step("command", install);
       const setup = await box.process.executeCommand(
         install,
@@ -71,37 +86,65 @@ export const execute = internalAction({
       );
       if (setup.exitCode !== 0) throw Error();
       phase = "Agent execution";
-      if (!(await step("command", "python /tmp/runner.py"))) return;
+      if (!(await step("command", "python runner.py"))) return;
       const response = await box.process.executeCommand(
-        "python /tmp/runner.py",
+        "python runner.py",
         undefined,
         {
           RUN_ID: runId,
           OMP_NUM_THREADS: "1",
           OPENBLAS_NUM_THREADS: "1",
           MKL_NUM_THREADS: "1",
-          TASK: run.task,
+          TASK_B64: Buffer.from(run.task).toString("base64"),
+          PRESET: String(
+            run.upload
+              ? -1
+              : tasks.slice(0, 3).findIndex((t) => t.task === run.task),
+          ),
           SITE: process.env.CONVEX_SITE_URL!,
           OPENONION_API_KEY: process.env.OPENONION_API_KEY!,
           CALLBACK_SECRET: process.env.CALLBACK_SECRET!,
         },
-        120,
+        155,
       );
       const manifest = response.result.match(/OUTPUTS=(\[.*\])/);
       if (response.exitCode !== 0 || !manifest) throw Error();
       phase = "Artifact storage";
       const files: string[] = JSON.parse(manifest[1]);
+      if (
+        !Array.isArray(files) ||
+        !files.includes("report.md") ||
+        files.length > 8 ||
+        new Set(files).size !== files.length
+      )
+        throw Error();
       for (const name of files) {
-        if (!Object.hasOwn(types, name)) throw Error();
-        const bytes = await box.fs.downloadFile(name, 15);
+        if (
+          typeof name !== "string" ||
+          !/^[-a-zA-Z0-9_][-a-zA-Z0-9_.]{0,79}\.[a-z]+$/.test(name) ||
+          name === "input.csv"
+        )
+          throw Error();
+        const ext = name.split(".").pop()!;
+        if (!Object.hasOwn(types, ext)) throw Error();
+        const bytes = await box.fs.downloadFile("/work/" + name, 15);
+        if (
+          !bytes.length ||
+          bytes.length > 5242880 ||
+          [process.env.OPENONION_API_KEY, process.env.CALLBACK_SECRET].some(
+            (k) => k && bytes.includes(k),
+          )
+        )
+          throw Error();
         const file = await ctx.storage.store(
-          new Blob([new Uint8Array(bytes)], { type: types[name] }),
+          new Blob([new Uint8Array(bytes)], { type: types[ext] }),
         );
         await ctx.runMutation(db.artifact, {
           runId,
           name,
           file,
           size: bytes.length,
+          sha256: createHash("sha256").update(bytes).digest("hex"),
         });
       }
       await step("storage", files.length + " files saved to Convex Storage");
