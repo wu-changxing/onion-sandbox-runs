@@ -1,0 +1,172 @@
+[
+  {
+    "runId": "jd7b789xa4nt5wdhkxqw25kkgn8n3cbp",
+    "sandbox": "8b9f4d2e-943e-405f-8a71-aa30b5511dc3",
+    "created": "2026-12-30T14:25:17.577Z",
+    "durationMs": 43041,
+    "steps": 18,
+    "model": "Qwen2.5-0.5B-Instruct",
+    "exit": 0,
+    "daytona": "not found",
+    "artifacts": [
+      {
+        "name": "audit.txt",
+        "size": 164,
+        "sha256": "45d1018573ff05091adaa2b16b6a9ea1074c1cd489e40d14d1d46993fb399ad5"
+      },
+      {
+        "name": "audit_code.py",
+        "size": 575,
+        "sha256": "241dc977f759be146f195a5a4a8b4846be9a03a602fca53cf34d014119234d23"
+      },
+      {
+        "name": "report.md",
+        "size": 397,
+        "sha256": "1281d8013ec5b553f9c4dfd1a55cd71c8e866c6c12da06c3bc3c52aefbfcd73b"
+      }
+    ]
+  },
+  {
+    "runId": "jd7bfk6wdry64panj7fxshn9ms8n3z9k",
+    "sandbox": "d2da1323-49e3-4b0d-8ca3-f381f6e6f94b",
+    "created": "2026-12-30T14:25:04.816Z",
+    "durationMs": 62151,
+    "steps": 16,
+    "model": "LFM2.5-1.2B-Instruct",
+    "exit": 0,
+    "daytona": "not found",
+    "artifacts": [
+      {
+        "name": "analysis.py",
+        "size": 280,
+        "sha256": "234cc0f740f50fdb12b7972eb246df52dcd6d96ca9941d9ccfb498a314b08745"
+      },
+      {
+        "name": "chart.png",
+        "size": 18129,
+        "sha256": "5d6d556d9a5a6a70ddce15ef38122164b0f10eea00e03f65e494ee7f94ac5f3a"
+      },
+      {
+        "name": "report.md",
+        "size": 130,
+        "sha256": "dc74e41ebdf1423a16a1201a323a2b656f1cad56a303568fc67c9674280826fe"
+      },
+      {
+        "name": "squares.csv",
+        "size": 72,
+        "sha256": "885d68f160d7be36eeba635cd8cd3d4fc8b5240592469654b6f890e6215cfe11"
+      }
+    ]
+  },
+  {
+    "runId": "jd76f9m7n75wnnbgzcsvws7qv58n3egr",
+    "filename": "revenue.csv",
+    "sandbox": "a9974a0a-3a17-4850-9eea-f8e0feb5d1b4",
+    "created": "2026-12-30T14:37:20.739Z",
+    "durationMs": 64288,
+    "steps": 23,
+    "model": "LFM2.5-1.2B-Instruct",
+    "exit": 0,
+    "daytona": "not found",
+    "artifacts": [
+      {
+        "name": "analysis.py",
+        "size": 160,
+        "sha256": "bb134b319d49e081b7c2018f4a60447e33190a4d5bd871e09e3fbdaf2f4d4ad2"
+      },
+      {
+        "name": "report.md",
+        "size": 350,
+        "sha256": "b42eb2a2120704ede8c66bb8d67d6db87a684bdfea9d7744d02ec4605662f2bd"
+      },
+      {
+        "name": "totals.csv",
+        "size": 32,
+        "sha256": "e8c450db99490cabf05b0b2b0effecb4fdea1d1c77b5fbf9e990afc0a542a140"
+      }
+    ]
+  },
+  {
+    "runId": "jd7c04rk53x7yc8e0hg1gdbtsn8n2gf3",
+    "sandbox": "4e646e41-0571-456f-8e41-400219c614ef",
+    "created": "2026-12-30T14:37:18.693Z",
+    "durationMs": 80371,
+    "steps": 20,
+    "model": "LFM2.5-1.2B-Instruct",
+    "exit": 0,
+    "daytona": "not found",
+    "artifacts": [
+      {
+        "name": "analysis.py",
+        "size": 306,
+        "sha256": "8a23769c71b043d98f51f8cf5c09b3334b5f991aea428eca8760bacabff17518"
+      },
+      {
+        "name": "chart.png",
+        "size": 13092,
+        "sha256": "f20aa5051f534ef35cead683327304e71982614524a7cadd66017df57b5a0bfb"
+      },
+      {
+        "name": "report.md",
+        "size": 194,
+        "sha256": "5e1d730416339c8838c19298a9e89027d6654c4ae169f6aa7e562845d67e7fa2"
+      }
+    ]
+  },
+  {
+    "runId": "jd73vsa5qf9c5tkc6xa4kwxykn8n3cax",
+    "race": "jn7dtcen6hw35j2jmkxamvjfjd8n3y0s",
+    "sandbox": "d3dadf2d-7083-453c-bc32-3acd0256cc4b",
+    "created": "2026-12-30T14:38:46.288Z",
+    "durationMs": 45718,
+    "steps": 20,
+    "model": "Qwen2.5-0.5B-Instruct",
+    "exit": 0,
+    "daytona": "not found",
+    "artifacts": [
+      {
+        "name": "benchmark.json",
+        "size": 112,
+        "sha256": "cb59b88e699f242b5f74afe39ea8346034fcb2148e4f545bc4f4318f977e4568"
+      },
+      {
+        "name": "benchmark.py",
+        "size": 320,
+        "sha256": "6b75eb81ed239f0469d4e4bbcbf590f575e4431288a7293345f46fc8ebaeea7b"
+      },
+      {
+        "name": "report.md",
+        "size": 405,
+        "sha256": "f43a23ba47956757fe823807a4b213326f0bd2f9d35d6d6918b1dd2015e183d6"
+      }
+    ]
+  },
+  {
+    "runId": "jd76dh9zvxrfaahha30e3647398n3dnk",
+    "race": "jn7dtcen6hw35j2jmkxamvjfjd8n3y0s",
+    "sandbox": "2728ace4-22bc-47b0-9055-beedf0efbb4a",
+    "created": "2026-12-30T14:38:46.288Z",
+    "durationMs": 44799,
+    "steps": 20,
+    "model": "Qwen2.5-0.5B-Instruct",
+    "exit": 0,
+    "daytona": "not found",
+    "artifacts": [
+      {
+        "name": "benchmark.json",
+        "size": 112,
+        "sha256": "8dc9a00e4b6f2d9290332344b58b204a8d541a29152257aedfc30fdb73d10cff"
+      },
+      {
+        "name": "benchmark.py",
+        "size": 320,
+        "sha256": "6b75eb81ed239f0469d4e4bbcbf590f575e4431288a7293345f46fc8ebaeea7b"
+      },
+      {
+        "name": "report.md",
+        "size": 405,
+        "sha256": "1833dbd0fec83841549f9adcea7fa989486a14d086727b371185b267c255776f"
+      }
+    ]
+  }
+]
