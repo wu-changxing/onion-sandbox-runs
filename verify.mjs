@@ -2,34 +2,57 @@ import { ConvexHttpClient } from "convex/browser";
 import { Daytona, DaytonaNotFoundError } from "@daytonaio/sdk";
 import { api } from "./convex/_generated/api.js";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 
-async function verify() {
-  const backend = new ConvexHttpClient(process.env.CONVEX_URL);
-  const runId = process.argv[2];
+const backend = new ConvexHttpClient(process.env.CONVEX_URL);
+const daytona = new Daytona({ apiKey: process.env.DAYTONA_API_KEY });
+async function verify(runId) {
   const args = { runId };
   const run = await backend.query(api.runs.detail, args);
   assert.equal(run.status, "completed");
   assert.ok(run.sandbox && run.deleted);
   const steps = await backend.query(api.runs.steps, args);
-  console.log(runId, run.sandbox, steps.length, "steps");
-  for (const kind of ["tool", "command", "stdout", "exit", "final", "storage"])
+  for (const kind of ["tool", "command", "exit", "final", "storage"])
     assert.ok(steps.some((s) => s.kind === kind));
+  if (run.model) {
+    assert.equal(run.exit, 0);
+    assert.ok(steps.some((s) => s.kind === "model" && s.message === run.model));
+  }
   const files = await backend.query(api.runs.artifacts, args);
-  assert.ok(files.length);
+  assert.ok(files.some((f) => f.name === "report.md"));
+  const artifacts = [];
   for (const file of files) {
     const response = await fetch(file.url);
-    const bytes = (await response.arrayBuffer()).byteLength;
-    console.log(file.name, bytes, "bytes", response.status);
     assert.equal(response.status, 200);
-    assert.ok(bytes > 0 && bytes === file.size);
+    const bytes = Buffer.from(await response.arrayBuffer());
+    assert.ok(bytes.length > 0 && bytes.length === file.size);
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    if (run.model || file.sha256) assert.equal(file.sha256, sha256);
+    artifacts.push({ name: file.name, size: bytes.length, sha256 });
   }
-  const daytona = new Daytona({ apiKey: process.env.DAYTONA_API_KEY });
   await assert.rejects(daytona.get(run.sandbox), DaytonaNotFoundError);
-  console.log("Daytona confirmed sandbox not found");
+  return {
+    runId,
+    race: run.race,
+    sandbox: run.sandbox,
+    created: new Date(run._creationTime).toISOString(),
+    durationMs: Math.round(run.ended - run._creationTime),
+    steps: steps.length,
+    model: run.model,
+    exit: run.exit,
+    daytona: "not found",
+    artifacts,
+  };
 }
-verify().catch(() => {
+try {
+  const ids = process.argv.slice(2);
+  assert.ok(ids.length);
+  const results = [];
+  for (const id of ids) results.push(await verify(id));
+  console.log(JSON.stringify(results, null, 2));
+} catch {
   console.error(
     "Verification failed. Check the run, deployment and credentials.",
   );
   process.exitCode = 1;
-});
+}

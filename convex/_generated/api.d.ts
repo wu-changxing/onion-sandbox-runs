@@ -9,6 +9,7 @@
  */
 
 import type * as assets from "../assets.js";
+import type * as crons from "../crons.js";
 import type * as http from "../http.js";
 import type * as python from "../python.js";
 import type * as runs from "../runs.js";
@@ -22,6 +23,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   assets: typeof assets;
+  crons: typeof crons;
   http: typeof http;
   python: typeof python;
   runs: typeof runs;

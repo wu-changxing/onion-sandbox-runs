@@ -76,7 +76,7 @@ export const execute = internalAction({
       }
       phase = "Python installation";
       const install =
-        "sudo mkdir -m 777 /work && pip install -q connectonion==1.9.8.post1 && pip install -q --target deps pandas matplotlib && pip install -q --only-binary llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu llama-cpp-python==0.3.38";
+        "sudo mkdir -m 777 /work && pip install -q connectonion==1.9.8.post1 && pip install -q --target deps pandas matplotlib && sudo mv deps /deps && pip install -q --only-binary llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu llama-cpp-python==0.3.38";
       await step("command", install);
       const setup = await box.process.executeCommand(
         install,
