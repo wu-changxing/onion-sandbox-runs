@@ -21,7 +21,10 @@ import {
   CircleX,
   Clock3,
   CodeXml,
-  Copy,
+  GitCompareArrows,
+  Paperclip,
+  Dices,
+  ShieldCheck,
   Download,
   FileText,
   FileImage,
@@ -48,8 +51,9 @@ const client = new ConvexReactClient(
 const time = (t: number) => new Date(t).toLocaleTimeString("en-GB");
 const title = (task: string) =>
   tasks.find((t) => t.task === task)?.title || task;
-const icons = [ChartNoAxesCombined, Gauge, CodeXml];
+const icons = [ChartNoAxesCombined, Gauge, CodeXml, Dices];
 const kinds: Record<string, [string, typeof Box]> = {
+  model: ["Model", Layers],
   status: ["Environment", Box],
   command: ["Command", Terminal],
   plan: ["Plan", Workflow],
@@ -129,23 +133,218 @@ function Timeline({
     </section>
   );
 }
+function useRun(runId?: Id<"runs">) {
+  const args = runId ? { runId } : ("skip" as const);
+  return {
+    run: useQuery(api.runs.detail, args),
+    steps: useQuery(api.runs.steps, args),
+    files: useQuery(api.runs.artifacts, args),
+  };
+}
+type View = ReturnType<typeof useRun>;
+const duration = (run: Doc<"runs">, now: number) =>
+  Math.max(0, Math.round(((run.ended || now) - run._creationTime) / 1000)) +
+  "s";
+function Lane({
+  view,
+  now,
+  racing,
+  label,
+  fail,
+  onCancel,
+}: {
+  view: View;
+  now: number;
+  racing: boolean;
+  label: string;
+  fail: (msg: string) => void;
+  onCancel: () => void;
+}) {
+  const { run, steps, files } = view;
+  if (!run) return <p>Loading sandbox…</p>;
+  const active = run.status === "running";
+  const chart = files?.find((f) => f.name.endsWith(".png"));
+  return (
+    <div className={racing ? "lane" : "workspace"}>
+      <div>
+        {racing && (
+          <div className="lanehead">
+            <b>{label}</b>
+            <State status={run.status} />
+            {run.status} · {duration(run, now)}{" "}
+            {active && <button onClick={onCancel}>Cancel</button>}
+          </div>
+        )}
+        <div className="metrics">
+          <Box />{" "}
+          {run.model || (active ? "Provisioning…" : "Model unavailable")}
+          <span>Exit {run.exit ?? "—"}</span>
+          <span className={run.deleted ? "completed" : ""}>
+            {run.deleted
+              ? "Deletion verified"
+              : active
+                ? "Running"
+                : run.sandbox
+                  ? "Cleanup pending"
+                  : "No sandbox"}
+          </span>
+        </div>
+        <Timeline key={run._id} steps={steps || []} active={active} />
+      </div>
+      <div className="rail">
+        <section className="panel receipt">
+          <h3>
+            <ShieldCheck />
+            Run receipt<small>Daytona</small>
+          </h3>
+          <article>
+            <div>
+              Created
+              <strong>
+                {new Date(run._creationTime).toLocaleString("en-GB")}
+              </strong>
+            </div>
+            <div>
+              Ended
+              <strong>
+                {run.ended ? new Date(run.ended).toLocaleString("en-GB") : "—"}
+              </strong>
+            </div>
+            <label>Sandbox ID</label>
+            <code>{run.sandbox || "—"}</code>
+            <details>
+              <summary>SHA-256 · {files?.length || 0} files</summary>
+              {files?.map((f) => (
+                <div key={f._id}>
+                  {f.name}
+                  <code>{f.sha256 || "Legacy run"}</code>
+                </div>
+              ))}
+            </details>
+          </article>
+        </section>
+        <section className="panel">
+          <h3>
+            <FolderOpen />
+            Artifacts<small>{files?.length || 0}</small>
+          </h3>
+          {chart?.url && (
+            <a href={chart.url} target="_blank" rel="noreferrer">
+              <img alt="Generated plot" src={chart.url} />
+            </a>
+          )}
+          {!files?.length && (
+            <p>{active ? "Waiting for files…" : "No files saved"}</p>
+          )}
+          {files?.map((f) => {
+            const Icon = f.name.endsWith("csv")
+              ? FileSpreadsheet
+              : f.name.endsWith("png")
+                ? FileImage
+                : f.name.endsWith("json")
+                  ? Braces
+                  : FileText;
+            return (
+              <a
+                className="file"
+                href={f.url || undefined}
+                key={f._id}
+                download={f.name}
+                onClick={async (e) => {
+                  if (!f.url) return;
+                  e.preventDefault();
+                  try {
+                    const r = await fetch(f.url!);
+                    if (!r.ok) throw Error();
+                    const a = document.createElement("a");
+                    a.href = URL.createObjectURL(await r.blob());
+                    a.download = f.name;
+                    a.click();
+                    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+                  } catch {
+                    fail("Download failed. Try again.");
+                  }
+                }}
+              >
+                <Icon />
+                <div>
+                  {f.name}
+                  <time>{(f.size / 1024).toFixed(1)} KB</time>
+                </div>
+                <Download />
+              </a>
+            );
+          })}
+        </section>
+      </div>
+    </div>
+  );
+}
+function Comparison({ a, b }: { a: View; b: View }) {
+  const names = Array.from(
+    new Set([...(a.files || []), ...(b.files || [])].map((f) => f.name)),
+  );
+  return (
+    <section className="compare">
+      <strong>
+        <ShieldCheck />
+        SHA-256
+      </strong>
+      {!names.length && "Waiting for artifacts…"}
+      {names.map((name) => {
+        const l = a.files?.find((f) => f.name === name),
+          r = b.files?.find((f) => f.name === name);
+        const match = l?.sha256 && l.sha256 === r?.sha256;
+        return (
+          <span key={name}>
+            {name}{" "}
+            <b className={match ? "completed" : "diff"}>
+              {match
+                ? "Identical"
+                : l && r
+                  ? "Different"
+                  : a.run?.ended && b.run?.ended
+                    ? l
+                      ? "A only"
+                      : "B only"
+                    : "Pending"}
+            </b>
+          </span>
+        );
+      })}
+    </section>
+  );
+}
 function App() {
   const runs = useQuery(api.runs.list);
-  const [selected, select] = useState<Id<"runs"> | undefined>();
+  const [selected, setSelected] = useState<Id<"runs"> | undefined>(() => {
+    const id = new URLSearchParams(location.search).get("run");
+    return id && /^[a-z0-9]{32}$/.test(id) ? (id as Id<"runs">) : undefined;
+  });
+  function select(id: Id<"runs">) {
+    setSelected(id);
+    history.replaceState(null, "", "/?run=" + id);
+  }
+  const [csv, attach] = useState<File>();
+  const upload = useMutation(api.runs.uploadUrl),
+    race = useMutation(api.runs.race);
   const runId = selected || runs?.[0]?._id;
-  const args = runId ? { runId } : ("skip" as const);
-  const run = useQuery(api.runs.detail, args);
-  const steps = useQuery(api.runs.steps, args);
-  const files = useQuery(api.runs.artifacts, args);
+  const selectedView = useRun(runId);
+  const { run } = selectedView;
+  const pair = useQuery(api.runs.pair, run?.race ? { race: run.race } : "skip");
+  const partner = useRun(
+    pair ? (pair.left === runId ? pair.right : pair.left) : undefined,
+  );
+  const [a, b] =
+    pair?.right === runId ? [partner, selectedView] : [selectedView, partner];
   const create = useMutation(api.runs.create),
     replay = useMutation(api.runs.replay),
     cancel = useMutation(api.runs.cancel);
   const [task, input] = useState(""),
     [error, fail] = useState(""),
-    [busy, lock] = useState(false),
-    [copied, copy] = useState(false);
+    [busy, lock] = useState(false);
   const connected = useConvexConnectionState().isWebSocketConnected;
-  const active = run?.status === "running";
+  const active = run?.status === "running" || partner.run?.status === "running";
   const [now, tick] = useState(Date.now());
   useEffect(() => {
     if (active) {
@@ -161,6 +360,7 @@ function App() {
       if (id) {
         select(id);
         input("");
+        attach(undefined);
         tick(Date.now());
         if (innerWidth < 850) document.querySelector("main")?.scrollIntoView();
       }
@@ -174,8 +374,20 @@ function App() {
       lock(false);
     }
   }
-  const launch = (task: string) => action(() => create({ task }));
-  const chart = files?.find((f) => f.name === "chart.png");
+  const launch = (task: string, racing = false) =>
+    action(async () => {
+      let data;
+      if (csv) {
+        const res = await fetch(await upload(), {
+          method: "POST",
+          headers: { "Content-Type": "text/csv" },
+          body: csv,
+        });
+        if (!res.ok) throw Error();
+        data = { file: (await res.json()).storageId, name: csv.name };
+      }
+      return (racing ? race : create)({ task, csv: data });
+    });
   return (
     <>
       <header>
@@ -203,7 +415,7 @@ function App() {
       <div className="layout">
         <aside>
           <h2>New run</h2>
-          <label>Quick presets</label>
+          <label>Choose a prompt</label>
           {tasks.map(({ title, task }, i) => {
             const Icon = icons[i];
             return (
@@ -212,7 +424,10 @@ function App() {
                 disabled={busy}
                 key={title}
                 title={task}
-                onClick={() => launch(task)}
+                onClick={() => {
+                  input(task);
+                  fail("");
+                }}
               >
                 <Icon />
                 {title}
@@ -226,7 +441,7 @@ function App() {
             value={task}
             onChange={(e) => input(e.target.value)}
             maxLength={600}
-            placeholder="Describe a sales, benchmark or code audit task…"
+            placeholder="Ask Python to compute, plot or analyze a CSV…"
             onKeyDown={(e) => {
               if (
                 task.trim() &&
@@ -237,15 +452,57 @@ function App() {
                 launch(task);
             }}
           />
+          <input
+            hidden
+            id="csv"
+            type="file"
+            accept=".csv"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (!f) return;
+              fail("");
+              attach(undefined);
+              if (
+                f.size > 1048576 ||
+                !f.size ||
+                !/^[-a-zA-Z0-9_. ()]{1,96}\.csv$/i.test(f.name)
+              )
+                return fail(
+                  "Choose a nonempty CSV up to 1 MiB with a simple filename.",
+                );
+              attach(f);
+            }}
+          />
           <button
-            className="primary"
-            disabled={busy || !task.trim()}
-            onClick={() => launch(task)}
+            className="attach"
+            onClick={() =>
+              csv ? attach(undefined) : document.getElementById("csv")?.click()
+            }
           >
-            <Play fill="currentColor" />
-            Run task
+            <Paperclip />
+            {csv ? csv.name + " ×" : "Attach CSV"}
+            <time>{!csv && "1 MiB"}</time>
           </button>
-          <p className="hint">Public runs · Don’t include secrets</p>
+          <div className="actions">
+            <button
+              className="primary"
+              disabled={busy || !task.trim()}
+              onClick={() => launch(task)}
+            >
+              <Play fill="currentColor" />
+              Run task
+            </button>
+            <button
+              disabled={busy || !task.trim()}
+              onClick={() => launch(task, true)}
+              title="Run twice in parallel"
+            >
+              <GitCompareArrows />
+              Race
+            </button>
+          </div>
+          <p className="hint">Public tasks &amp; data · No secrets</p>
           {error && <div role="alert">{error}</div>}
           <h3 className="history">
             <History />
@@ -262,7 +519,10 @@ function App() {
                 }}
               >
                 <State status={r.status} />
-                <span>{title(r.task)}</span>
+                <span>
+                  {r.race ? "Race · " : ""}
+                  {title(r.task)}
+                </span>
                 <time>{time(r._creationTime).slice(0, 5)}</time>
               </button>
             ))}
@@ -271,150 +531,94 @@ function App() {
         <main>
           {!run ? (
             <h2>
-              {runs?.length === 0
-                ? "Choose a preset to start your first run"
-                : "Loading console…"}
+              {run === null
+                ? "Run not found"
+                : runs?.length === 0
+                  ? "Choose a preset to start your first run"
+                  : "Loading console…"}
             </h2>
           ) : (
             <>
               <div className="top">
-                <span>RUN / {run._id.slice(-8).toUpperCase()}</span>
-                <Clock3 />
-                {Math.max(
-                  0,
-                  Math.round(((run.ended || now) - run._creationTime) / 1000),
+                <span>
+                  {run.race ? "RACE" : "RUN"} /{" "}
+                  {(run.race || run._id).slice(-8).toUpperCase()}
+                </span>
+                {!run.race && (
+                  <>
+                    <Clock3 />
+                    {duration(run, now)}
+                  </>
                 )}
-                s
+                {run.filename && (
+                  <>
+                    {" "}
+                    · <Paperclip />
+                    {run.filename}
+                  </>
+                )}
               </div>
               <div className="heading">
-                <h1>{title(run.task)}</h1>
-                <b className={"badge " + run.status}>
-                  <State status={run.status} />
-                  {run.status}
-                </b>
-                <button
-                  disabled={busy}
-                  onClick={() =>
-                    active
-                      ? action(() => cancel({ runId: run._id }))
-                      : action(() => replay({ runId: run._id }))
-                  }
-                >
-                  {active ? <Square /> : <RotateCcw />}
-                  {active ? "Cancel" : "Replay"}
-                </button>
+                <h1>
+                  {tasks.find((t) => t.task === run.task)?.title ||
+                    (run.filename ? "CSV analysis" : "Custom Python")}
+                </h1>
+                {!run.race && (
+                  <b className={"badge " + run.status}>
+                    <State status={run.status} />
+                    {run.status}
+                  </b>
+                )}
+                {!active && (
+                  <button
+                    disabled={busy}
+                    onClick={() =>
+                      action(() =>
+                        replay({ runId: run._id, racing: !!run.race }),
+                      )
+                    }
+                  >
+                    <RotateCcw />
+                    Replay{run.race ? " race" : ""}
+                  </button>
+                )}
+                {!active && !run.race && (
+                  <button
+                    className="again"
+                    disabled={busy}
+                    onClick={() =>
+                      action(() => replay({ runId: run._id, racing: true }))
+                    }
+                  >
+                    <GitCompareArrows />
+                    Race
+                  </button>
+                )}
+                {active && !run.race && (
+                  <button
+                    onClick={() => action(() => cancel({ runId: run._id }))}
+                  >
+                    <Square />
+                    Cancel
+                  </button>
+                )}
               </div>
               <p className="desc">{run.task}</p>
-              <div className="workspace">
-                <Timeline key={run._id} steps={steps || []} active={active} />
-                <div className="rail">
-                  <section className="panel">
-                    <h3>
-                      <Box />
-                      Sandbox
-                    </h3>
-                    <article>
-                      <div>
-                        Provider<strong>Daytona</strong>
-                      </div>
-                      <div>
-                        Runtime<strong>Python</strong>
-                      </div>
-                      <div>
-                        Lifecycle
-                        <strong className={run.deleted ? "completed" : ""}>
-                          {run.deleted ? (
-                            <>
-                              <Trash2 />
-                              Deleted
-                            </>
-                          ) : run.sandbox ? (
-                            active ? (
-                              "Active"
-                            ) : (
-                              "Cleanup pending"
-                            )
-                          ) : active ? (
-                            "Provisioning"
-                          ) : (
-                            "Unavailable"
-                          )}
-                        </strong>
-                      </div>
-                      <label>Sandbox ID</label>
-                      <button
-                        className="copy"
-                        title={run.sandbox}
-                        onClick={async () => {
-                          await navigator.clipboard.writeText(
-                            run.sandbox || "",
-                          );
-                          copy(true);
-                          setTimeout(() => copy(false), 1500);
-                        }}
-                      >
-                        {run.sandbox?.slice(0, 18) || "—"}
-                        {run.sandbox && <>…{copied ? <Check /> : <Copy />}</>}
-                      </button>
-                    </article>
-                  </section>
-                  <section className="panel">
-                    <h3>
-                      <FolderOpen />
-                      Artifacts<small>{files?.length || 0}</small>
-                    </h3>
-                    {chart?.url && (
-                      <a href={chart.url} target="_blank" rel="noreferrer">
-                        <img alt="Monthly sales revenue" src={chart.url} />
-                      </a>
-                    )}
-                    {!files?.length && (
-                      <p>{active ? "Waiting for files…" : "No files saved"}</p>
-                    )}
-                    {files?.map((f) => {
-                      const Icon = f.name.endsWith("csv")
-                        ? FileSpreadsheet
-                        : f.name.endsWith("png")
-                          ? FileImage
-                          : f.name.endsWith("json")
-                            ? Braces
-                            : FileText;
-                      return (
-                        <a
-                          className="file"
-                          href={f.url || undefined}
-                          key={f._id}
-                          download={f.name}
-                          onClick={async (e) => {
-                            if (!f.url) return;
-                            e.preventDefault();
-                            try {
-                              const r = await fetch(f.url!);
-                              if (!r.ok) throw Error();
-                              const a = document.createElement("a");
-                              a.href = URL.createObjectURL(await r.blob());
-                              a.download = f.name;
-                              a.click();
-                              setTimeout(
-                                () => URL.revokeObjectURL(a.href),
-                                10000,
-                              );
-                            } catch {
-                              fail("Download failed. Try again.");
-                            }
-                          }}
-                        >
-                          <Icon />
-                          <div>
-                            {f.name}
-                            <time>{(f.size / 1024).toFixed(1)} KB</time>
-                          </div>
-                          <Download />
-                        </a>
-                      );
-                    })}
-                  </section>
-                </div>
+              {run.race && <Comparison a={a} b={b} />}
+              <div className={run.race ? "race" : ""}>
+                {(run.race ? [a, b] : [a]).map((view, i) => (
+                  <Lane
+                    key={view.run?._id || i}
+                    view={view}
+                    racing={!!run.race}
+                    now={now}
+                    label={i ? "B" : "A"}
+                    fail={fail}
+                    onCancel={() =>
+                      action(() => cancel({ runId: view.run!._id }))
+                    }
+                  />
+                ))}
               </div>
             </>
           )}
