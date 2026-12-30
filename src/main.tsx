@@ -37,7 +37,6 @@ import {
   RotateCcw,
   Square,
   Terminal,
-  Trash2,
   Wrench,
   Workflow,
   Check,
@@ -53,6 +52,7 @@ const title = (task: string) =>
   tasks.find((t) => t.task === task)?.title || task;
 const icons = [ChartNoAxesCombined, Gauge, CodeXml, Dices];
 const kinds: Record<string, [string, typeof Box]> = {
+  code: ["Source", CodeXml],
   model: ["Model", Layers],
   status: ["Environment", Box],
   command: ["Command", Terminal],
@@ -82,7 +82,16 @@ function EventRow({ item }: { item: Doc<"runSteps"> }) {
         <Icon size={15} />
       </i>
       <span>{label}</span>
-      <div>{item.message}</div>
+      <div>
+        {item.kind === "code" ? (
+          <details>
+            <summary>View Python</summary>
+            <pre>{item.message}</pre>
+          </details>
+        ) : (
+          item.message
+        )}
+      </div>
       <time>{time(item._creationTime)}</time>
     </div>
   );
@@ -163,6 +172,11 @@ function Lane({
   const { run, steps, files } = view;
   if (!run) return <p>Loading sandbox…</p>;
   const active = run.status === "running";
+  const legacy = steps?.some((s) => s.message.includes("Local inference"));
+  const exit = steps
+    ?.filter((s) => s.kind === "exit")
+    .at(-1)
+    ?.message.match(/-?\d+$/)?.[0];
   const chart = files?.find((f) => f.name.endsWith(".png"));
   return (
     <div className={racing ? "lane" : "workspace"}>
@@ -177,8 +191,13 @@ function Lane({
         )}
         <div className="metrics">
           <Box />{" "}
-          {run.model || (active ? "Provisioning…" : "Model unavailable")}
-          <span>Exit {run.exit ?? "—"}</span>
+          {run.model ||
+            (legacy
+              ? "Qwen 2.5 · Local"
+              : active
+                ? "Provisioning…"
+                : "Model unavailable")}
+          <span>Exit {run.exit ?? exit ?? "—"}</span>
           <span className={run.deleted ? "completed" : ""}>
             {run.deleted
               ? "Deletion verified"
@@ -189,6 +208,9 @@ function Lane({
                   : "No sandbox"}
           </span>
         </div>
+        {steps?.some((s) => s.kind === "error") && (
+          <p role="alert">{steps.find((s) => s.kind === "error")?.message}</p>
+        )}
         <Timeline key={run._id} steps={steps || []} active={active} />
       </div>
       <div className="rail">
@@ -237,13 +259,15 @@ function Lane({
             <p>{active ? "Waiting for files…" : "No files saved"}</p>
           )}
           {files?.map((f) => {
-            const Icon = f.name.endsWith("csv")
-              ? FileSpreadsheet
-              : f.name.endsWith("png")
-                ? FileImage
-                : f.name.endsWith("json")
-                  ? Braces
-                  : FileText;
+            const Icon = f.name.endsWith(".py")
+              ? CodeXml
+              : f.name.endsWith("csv")
+                ? FileSpreadsheet
+                : f.name.endsWith("png")
+                  ? FileImage
+                  : f.name.endsWith("json")
+                    ? Braces
+                    : FileText;
             return (
               <a
                 className="file"
@@ -290,7 +314,10 @@ function Comparison({ a, b }: { a: View; b: View }) {
         <ShieldCheck />
         SHA-256
       </strong>
-      {!names.length && "Waiting for artifacts…"}
+      {!names.length &&
+        (a.run?.ended && b.run?.ended
+          ? "No artifacts to compare"
+          : "Waiting for artifacts…")}
       {names.map((name) => {
         const l = a.files?.find((f) => f.name === name),
           r = b.files?.find((f) => f.name === name);
@@ -317,10 +344,12 @@ function Comparison({ a, b }: { a: View; b: View }) {
 }
 function App() {
   const runs = useQuery(api.runs.list);
-  const [selected, setSelected] = useState<Id<"runs"> | undefined>(() => {
-    const id = new URLSearchParams(location.search).get("run");
-    return id && /^[a-z0-9]{32}$/.test(id) ? (id as Id<"runs">) : undefined;
-  });
+  const [selected, setSelected] = useState<Id<"runs">>();
+  const value = new URLSearchParams(location.search).get("run");
+  const linked = useQuery(
+    api.runs.resolveLink,
+    value && !selected ? { value } : "skip",
+  );
   function select(id: Id<"runs">) {
     setSelected(id);
     history.replaceState(null, "", "/?run=" + id);
@@ -328,7 +357,7 @@ function App() {
   const [csv, attach] = useState<File>();
   const upload = useMutation(api.runs.uploadUrl),
     race = useMutation(api.runs.race);
-  const runId = selected || runs?.[0]?._id;
+  const runId = selected || (value ? linked || undefined : runs?.[0]?._id);
   const selectedView = useRun(runId);
   const { run } = selectedView;
   const pair = useQuery(api.runs.pair, run?.race ? { race: run.race } : "skip");
@@ -343,6 +372,7 @@ function App() {
   const [task, input] = useState(""),
     [error, fail] = useState(""),
     [busy, lock] = useState(false);
+  const occupied = runs?.filter((r) => r.status === "running").length ?? 0;
   const connected = useConvexConnectionState().isWebSocketConnected;
   const active = run?.status === "running" || partner.run?.status === "running";
   const [now, tick] = useState(Date.now());
@@ -446,6 +476,7 @@ function App() {
               if (
                 task.trim() &&
                 !busy &&
+                occupied < 2 &&
                 e.key === "Enter" &&
                 (e.metaKey || e.ctrlKey)
               )
@@ -487,14 +518,14 @@ function App() {
           <div className="actions">
             <button
               className="primary"
-              disabled={busy || !task.trim()}
+              disabled={busy || occupied >= 2 || !task.trim()}
               onClick={() => launch(task)}
             >
               <Play fill="currentColor" />
               Run task
             </button>
             <button
-              disabled={busy || !task.trim()}
+              disabled={busy || occupied > 0 || !task.trim()}
               onClick={() => launch(task, true)}
               title="Run twice in parallel"
             >
@@ -503,35 +534,51 @@ function App() {
             </button>
           </div>
           <p className="hint">Public tasks &amp; data · No secrets</p>
+          {occupied > 0 && (
+            <p className="hint">
+              {occupied === 2
+                ? "Both sandboxes are busy."
+                : "Race needs two free sandboxes."}
+            </p>
+          )}
           {error && <div role="alert">{error}</div>}
           <h3 className="history">
             <History />
             Run history
           </h3>
           <nav>
-            {runs?.map((r) => (
-              <button
-                key={r._id}
-                className={runId === r._id ? "selected" : ""}
-                onClick={() => {
-                  select(r._id);
-                  fail("");
-                }}
-              >
-                <State status={r.status} />
-                <span>
-                  {r.race ? "Race · " : ""}
-                  {title(r.task)}
-                </span>
-                <time>{time(r._creationTime).slice(0, 5)}</time>
-              </button>
-            ))}
+            {runs
+              ?.filter(
+                (r, i, list) =>
+                  !r.race || list.findIndex((x) => x.race === r.race) === i,
+              )
+              .map((r) => (
+                <button
+                  key={r._id}
+                  className={
+                    runId === r._id || (r.race && run?.race === r.race)
+                      ? "selected"
+                      : ""
+                  }
+                  onClick={() => {
+                    select(r._id);
+                    fail("");
+                  }}
+                >
+                  <State status={r.status} />
+                  <span>
+                    {r.race ? "Race · " : ""}
+                    {title(r.task)}
+                  </span>
+                  <time>{time(r._creationTime).slice(0, 5)}</time>
+                </button>
+              ))}
           </nav>
         </aside>
         <main>
           {!run ? (
             <h2>
-              {run === null
+              {run === null || linked === null
                 ? "Run not found"
                 : runs?.length === 0
                   ? "Choose a preset to start your first run"
@@ -571,7 +618,7 @@ function App() {
                 )}
                 {!active && (
                   <button
-                    disabled={busy}
+                    disabled={busy || occupied >= (run.race ? 1 : 2)}
                     onClick={() =>
                       action(() =>
                         replay({ runId: run._id, racing: !!run.race }),
@@ -585,7 +632,7 @@ function App() {
                 {!active && !run.race && (
                   <button
                     className="again"
-                    disabled={busy}
+                    disabled={busy || occupied >= (run.race ? 1 : 2)}
                     onClick={() =>
                       action(() => replay({ runId: run._id, racing: true }))
                     }

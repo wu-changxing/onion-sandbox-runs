@@ -13,6 +13,10 @@ export const list = query({
   args: {},
   handler: (ctx) => ctx.db.query("runs").order("desc").take(40),
 });
+export const resolveLink = query({
+  args: { value: v.string() },
+  handler: (ctx, { value }) => ctx.db.normalizeId("runs", value),
+});
 export const detail = query({
   args: id,
   handler: (ctx, a) => ctx.db.get(a.runId),

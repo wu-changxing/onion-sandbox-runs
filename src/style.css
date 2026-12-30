@@ -755,3 +755,34 @@ img {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.event pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 12px/1.6 monospace;
+  background: #101116;
+  border-radius: 8px;
+  padding: 12px;
+}
+.actions button:disabled,
+.heading button:disabled {
+  opacity: 0.58;
+}
+.lane .feed {
+  padding: 11px 16px;
+  max-height: 405px;
+}
+.lane .event {
+  padding: 5px 0;
+}
+.lane .setup {
+  margin-bottom: 4px;
+}
+.lane .receipt article {
+  padding-top: 14px;
+}
+.lane .receipt article > div {
+  margin-bottom: 9px;
+}
+.lane .receipt label {
+  margin-top: 12px;
+}

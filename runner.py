@@ -63,6 +63,13 @@ def write_file(path: str, content: str) -> str:
     if not output(path) or len(content) > 50000 or any(k in content for k in keys):
         return "Invalid file name or content."
     (work / path).write_text(content)
+    if path.endswith(".py"):
+        emit(
+            "code",
+            content
+            if len(content) <= 4000
+            else content[:3970] + "\n# Preview truncated",
+        )
     return "Saved " + path
 
 
@@ -160,7 +167,7 @@ def run_python(path: str) -> str:
         cmd.extend(["--setenv", key, value])
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         last_exit = subprocess.run(
-            cmd + [sys.executable, path],
+            cmd + [sys.executable, "--", path],
             env={"PATH": os.environ["PATH"]},
             stdin=subprocess.DEVNULL,
             stdout=out,
@@ -185,8 +192,7 @@ def run(name, code, outputs):
     result = run_python(path)
     if last_exit != 0:
         raise RuntimeError("Preset failed")
-    if last_exit == 0:
-        files.update(outputs)
+    files.update(outputs)
     return result
 
 
@@ -264,6 +270,7 @@ def write_report(markdown: str) -> str:
 
 def plan(summary: str) -> str:
     """Record a short public work plan."""
+    emit("tool", "plan()")
     emit("plan", summary)
     return "Proceed."
 
@@ -271,8 +278,6 @@ def plan(summary: str) -> str:
 def findings(action):
     """Return measured takeaways that the model can prioritize without inventing numbers."""
     if action == "analyze_sales":
-        import csv
-
         totals = {}
         with open(work / "sales.csv") as f:
             for row in csv.DictReader(f):
@@ -304,8 +309,6 @@ class LocalQwen:
 
     def __init__(self):
         from llama_cpp import Llama
-        import hashlib
-        from urllib.request import urlretrieve
 
         emit("status", "Managed model unavailable · Loading Qwen 2.5 in Daytona")
         path = "qwen.gguf"
@@ -337,7 +340,6 @@ class LocalQwen:
         return result["choices"][0]["text"].strip()
 
     def complete(self, messages, tools=None, **kwargs):
-        from connectonion.core.llm import LLMResponse, ToolCall
         from llama_cpp import LlamaGrammar
 
         task = next(m["content"] for m in messages if m["role"] == "user")
@@ -424,30 +426,55 @@ class OfflineCoder:
             return LLMResponse(self.summary, [], None)
         result = str(messages[-1]["content"])
         if self.state == "check" and last_exit == 0:
-            self.summary = (
-                result.removeprefix("Exit 0").strip()[:450]
-                or "Python finished successfully."
+            self.stdout = result.removeprefix("Exit 0").strip()
+            self.state = "inspect"
+            return call("list_files")
+        if self.state == "inspect":
+            self.names = result
+            data = next(
+                (
+                    n
+                    for n in result.split(", ")
+                    if n != "input.csv" and n.endswith((".csv", ".json", ".txt"))
+                ),
+                None,
             )
+            self.state = "report"
+            if data:
+                self.data = data
+                return call("read_file", path=data)
+            result = ""
+        if self.state == "report":
+            self.summary = (self.stdout or result or "Python finished successfully.")[
+                :450
+            ]
             self.state = "done"
-            return call(
-                "write_file",
-                path="report.md",
-                content=f"# Analysis\n\n{task}\n\n## Python output\n\n~~~\n{result}\n~~~\n",
-            )
+            report = f"# Analysis\n\n{task}\n\n## Results\n\n~~~\n{self.stdout or result or self.names}\n~~~\n"
+            if result and self.stdout:
+                report += f"\n## {self.data} preview\n\n~~~\n{result}\n~~~\n"
+            return call("write_file", path="report.md", content=report)
         if self.attempts >= 3:
             raise RuntimeError("Python failed")
         prompt = "Write a short complete Python script. Use numpy, pandas, matplotlib or the standard library. No network. Print the numerical results. Use plt.savefig('chart.png') instead of show. Use simple relative filenames. Output code only."
         request = task
+        if Path("input.csv").exists():
+            prompt = (
+                "Write concise Python using only pandas. Load df = pd.read_csv('input.csv'). "
+                "Print results. Export tables directly with result.to_csv('filename.csv', index=False). "
+                "For grouped tables use as_index=False to retain group names. "
+                "Use matplotlib only if plotting is requested. Output code only."
+            )
         if self.attempts:
             request += (
-                "\nFix this script:\n"
+                "\nRewrite the solution with a different approach. This script FAILED:\n"
                 + self.code[:2300]
                 + "\nError:\n"
-                + result[-1000:]
+                + result[-700:]
+                + "\nDo not repeat the failing call. Return a complete corrected script."
             )
         response = self.engine.create_completion(
             f"<|startoftext|><|im_start|>system\n{prompt}<|im_end|>\n<|im_start|>user\n{request}<|im_end|>\n<|im_start|>assistant\n```python\n",
-            temperature=0,
+            temperature=0.35 if self.attempts else 0,
             stop=["```", "<|im_end|>"],
             max_tokens=850,
         )
@@ -463,8 +490,11 @@ def main():
     preset = int(os.environ.pop("PRESET"))
     if Path("input.csv").exists():
         shutil.copyfile("input.csv", work / "input.csv")
-        with open("input.csv", encoding="utf-8-sig", newline="") as f:
-            columns = next(csv.reader(f), [])
+        try:
+            with open("input.csv", encoding="utf-8-sig", newline="") as f:
+                columns = next(csv.reader(f, strict=True), [])
+        except (UnicodeError, csv.Error):
+            columns = []
         if not columns or len(columns) > 100 or any("\x00" in col for col in columns):
             emit("error", "Use a UTF-8 CSV with 1–100 columns and a header row.")
             raise ValueError()
@@ -496,7 +526,7 @@ def main():
             log=False,
         )
         agent.llm.client = agent.llm.client.with_options(max_retries=0, timeout=25)
-        answer = agent.input(task, max_iterations=10)
+        answer = agent.input(task, max_iterations=12)
         if last_exit is None:
             raise RuntimeError()
         emit("model", model)
@@ -511,7 +541,7 @@ def main():
             quiet=True,
             log=False,
         )
-        answer = agent.input(task, max_iterations=10)
+        answer = agent.input(task, max_iterations=12)
     if last_exit != 0:
         raise RuntimeError("No successful execution")
     if not (work / "report.md").exists():

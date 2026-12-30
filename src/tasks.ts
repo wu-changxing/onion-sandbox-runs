@@ -13,6 +13,6 @@ export const tasks = [
   },
   {
     title: "Dice simulation",
-    task: "Simulate 10000 rolls of one fair six-sided die with random.seed(42). Save face counts to dice.csv and a bar chart to chart.png. Print the counts.",
+    task: "Simulate 10,000 rolls of one fair die with NumPy (seed 42). Count faces 1 to 6 with np.bincount. Print the six counts and draw a labeled bar chart in chart.png.",
   },
 ];
