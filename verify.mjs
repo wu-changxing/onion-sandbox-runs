@@ -11,6 +11,17 @@ async function verify(runId) {
   const run = await backend.query(api.runs.detail, args);
   assert.equal(run.status, "completed");
   assert.ok(run.sandbox && run.deleted);
+  if (run.race) {
+    const pair = await backend.query(api.runs.pair, { race: run.race });
+    assert.ok(pair && [pair.left, pair.right].includes(runId));
+    const other = await backend.query(api.runs.detail, {
+      runId: pair.left === runId ? pair.right : pair.left,
+    });
+    assert.equal(run.race, other.race);
+    assert.equal(run.task, other.task);
+    assert.equal(run.upload, other.upload);
+    assert.notEqual(run.sandbox, other.sandbox);
+  }
   const steps = await backend.query(api.runs.steps, args);
   for (const kind of ["tool", "command", "exit", "final", "storage"])
     assert.ok(steps.some((s) => s.kind === kind));
@@ -19,9 +30,11 @@ async function verify(runId) {
     assert.ok(steps.some((s) => s.kind === "model" && s.message === run.model));
   }
   const files = await backend.query(api.runs.artifacts, args);
+  assert.ok(files.length <= 8);
   assert.ok(files.some((f) => f.name === "report.md"));
   const artifacts = [];
   for (const file of files) {
+    assert.ok(file.name !== "input.csv" && file.size <= 5242880);
     const response = await fetch(file.url);
     assert.equal(response.status, 200);
     const bytes = Buffer.from(await response.arrayBuffer());
@@ -34,6 +47,7 @@ async function verify(runId) {
   return {
     runId,
     race: run.race,
+    filename: run.filename,
     sandbox: run.sandbox,
     created: new Date(run._creationTime).toISOString(),
     durationMs: Math.round(run.ended - run._creationTime),

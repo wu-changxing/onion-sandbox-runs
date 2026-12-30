@@ -632,7 +632,7 @@ function App() {
                 {!active && !run.race && (
                   <button
                     className="again"
-                    disabled={busy || occupied >= (run.race ? 1 : 2)}
+                    disabled={busy || occupied > 0}
                     onClick={() =>
                       action(() => replay({ runId: run._id, racing: true }))
                     }

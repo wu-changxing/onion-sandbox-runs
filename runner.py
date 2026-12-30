@@ -460,8 +460,8 @@ class OfflineCoder:
         if Path("input.csv").exists():
             prompt = (
                 "Write concise Python using only pandas. Load df = pd.read_csv('input.csv'). "
-                "Print results. Export tables directly with result.to_csv('filename.csv', index=False). "
-                "For grouped tables use as_index=False to retain group names. "
+                "Print results. Export tables directly with result.to_csv('filename.csv'). "
+                "Preserve the index for group labels in exported files. "
                 "Use matplotlib only if plotting is requested. Output code only."
             )
         if self.attempts:
